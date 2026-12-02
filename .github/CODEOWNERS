@@ -1,0 +1,9 @@
+# Default code owners
+* @SynthReaper
+
+# Rulepacks require jurisdiction reviewer sign-off
+/rulepacks/in/ @SynthReaper
+
+# WOCS & security-sensitive workflows
+/.github/ @SynthReaper @TODO_CO_MAINTAINER_1
+/docs/wocs/ @SynthReaper @TODO_CO_MAINTAINER_1

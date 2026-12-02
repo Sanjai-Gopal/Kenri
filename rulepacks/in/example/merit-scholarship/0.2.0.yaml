@@ -1,0 +1,87 @@
+schema_version: 1
+id: in.example.merit-scholarship
+version: 0.2.0
+status: draft
+jurisdiction: IN
+authority: "Example Education Board (synthetic)"
+effective:
+  from: 2026-04-01
+  to: null
+review_due: 2027-04-01
+sources:
+  - id: notif
+    title: "Official notification (synthetic example)"
+    url: "https://example.org/notification.pdf"
+    snapshot_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    retrieved: 2026-11-20
+inputs:
+  - id: dob
+    type: date
+    pii: personal
+    mutable: false
+    ask: q.dob
+  - id: annual_family_income
+    type: money
+    currency: INR
+    pii: personal
+    mutable: true
+    ask: q.income
+  - id: category
+    type: enum
+    values: [general, obc, sc, st]
+    ask: q.category
+  - id: enrolled
+    type: bool
+    mutable: true
+    ask: q.enrolled
+parameters:
+  - id: income_cap
+    type: money
+    currency: INR
+    values:
+      - from: 2026-04-01
+        value: 800000
+    source: notif
+    clause: "4(b)"
+derived:
+  - id: age
+    expr: "years_between(dob, as_of)"
+criteria:
+  - id: income-cap
+    kind: exclude
+    when: "annual_family_income > income_cap"
+    source: notif
+    clause: "4(b)"
+    reason_key: r.income_above_cap
+  - id: age-min
+    kind: require
+    when: "age >= 17"
+    source: notif
+    clause: "3(a)"
+    reason_key: r.age_below_min
+  - id: enrolled
+    kind: require
+    when: "enrolled"
+    source: notif
+    clause: "3(c)"
+    reason_key: r.not_enrolled
+  - id: enrolment-certificate
+    kind: verify
+    text_key: v.enrolment_certificate
+    source: notif
+    clause: "5(a)"
+tests:
+  - name: at the cap is eligible
+    as_of: 2026-06-01
+    given:
+      dob: 2007-01-01
+      annual_family_income: 800000
+      enrolled: true
+    expect: eligible
+  - name: one unit over is ineligible
+    as_of: 2026-06-01
+    given:
+      dob: 2007-01-01
+      annual_family_income: 800001
+      enrolled: true
+    expect: ineligible

@@ -1,0 +1,61 @@
+:root {
+  --kenri-paper: #fff8f5;
+  --kenri-parchment: #ffddb6;
+  --kenri-dot: #e5d8d0;
+  --kenri-ink: #1e1b19;
+  --kenri-terracotta: #cb4914;
+  --kenri-sage: #37613d;
+  --kenri-amber: #d97706;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--kenri-paper);
+  background-image: radial-gradient(var(--kenri-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+  color: var(--kenri-ink);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+.zine-card {
+  background: #ffffff;
+  border: 2px solid var(--kenri-ink);
+  box-shadow: 4px 4px 0 var(--kenri-ink);
+  padding: 1.5rem;
+}
+
+.zine-button {
+  background: var(--kenri-terracotta);
+  color: #ffffff;
+  border: 2px solid var(--kenri-ink);
+  box-shadow: 3px 3px 0 var(--kenri-ink);
+  padding: 0.65rem 1.25rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 100ms ease-out, box-shadow 100ms ease-out;
+}
+
+/* Apple Fluidity §1: instant pointer-down response */
+.zine-button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--kenri-ink);
+}
+
+.rubber-stamp {
+  display: inline-block;
+  border: 2px solid var(--kenri-sage);
+  color: var(--kenri-sage);
+  padding: 0.2rem 0.55rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+}

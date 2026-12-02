@@ -1,0 +1,121 @@
+// .github/scripts/wocs-guard.js
+// Runs from the BASE branch (pull_request_target / workflow_run). Never checks out or executes PR code.
+const fs = require('fs');
+const path = require('path');
+
+const WRITE = new Set(['admin', 'maintain', 'write']);
+const ONE_OF = ['type/', 'area/', 'difficulty/'];
+
+module.exports = async ({ github, context, core, prNumber, coiPath }) => {
+  const { owner, repo } = context.repo;
+  const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+  const author = pr.user.login;
+  const failures = [];
+
+  const setStatus = (state, description) =>
+    github.rest.repos.createCommitStatus({
+      owner,
+      repo,
+      sha: pr.head.sha,
+      context: 'wocs-guard',
+      state,
+      description: description.slice(0, 140),
+    });
+
+  // Bot PRs (release-please, dependabot, renovate) are not scored and have no issue.
+  if (pr.user.type === 'Bot') {
+    await setStatus('success', 'Bot PR: exempt');
+    return [];
+  }
+
+  const permCache = new Map();
+  const isMaintainer = async (login) => {
+    if (!permCache.has(login)) {
+      try {
+        const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+          owner,
+          repo,
+          username: login,
+        });
+        permCache.set(login, WRITE.has(data.permission));
+      } catch {
+        permCache.set(login, false);
+      }
+    }
+    return permCache.get(login);
+  };
+
+  // 1. Human merge only.
+  if (pr.auto_merge) {
+    failures.push('Auto-merge is enabled; WOCS-scored PRs must be merged by a human maintainer.');
+  }
+
+  // 2. Linked issue(s).
+  const closing = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
+  const issueNumbers = [...new Set([...(pr.body || '').matchAll(closing)].map((m) => Number(m[1])))];
+  if (issueNumbers.length === 0) {
+    failures.push('Link the issue this PR resolves with "Closes #N".');
+  }
+
+  // 3. Honest labels: exactly one type/area/difficulty; difficulty applied by a maintainer who is not the PR author.
+  for (const number of issueNumbers) {
+    const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number });
+    if (issue.pull_request) {
+      failures.push(`#${number} is a PR, not an issue.`);
+      continue;
+    }
+    const names = issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
+    for (const prefix of ONE_OF) {
+      const n = names.filter((x) => x.startsWith(prefix)).length;
+      if (n !== 1) failures.push(`#${number} needs exactly one "${prefix}*" label (found ${n}).`);
+    }
+    const difficulty = names.find((x) => x.startsWith('difficulty/'));
+    if (difficulty) {
+      const events = await github.paginate(github.rest.issues.listEvents, {
+        owner,
+        repo,
+        issue_number: number,
+        per_page: 100,
+      });
+      const applied = events.filter((e) => e.event === 'labeled' && e.label && e.label.name === difficulty).pop();
+      const actor = applied && applied.actor ? applied.actor.login : null;
+      if (!actor || actor === author || !(await isMaintainer(actor))) {
+        failures.push(`#${number}: "${difficulty}" must be applied by a maintainer other than the PR author.`);
+      }
+    }
+  }
+
+  // 4. Conflict of interest: two independent approvals on the latest commit.
+  const resolvedCoiPath = coiPath || path.join(process.cwd(), '.github', 'coi.json');
+  const coi = JSON.parse(fs.readFileSync(resolvedCoiPath, 'utf8')).handles.map((h) => h.toLowerCase());
+  const needsTwo = coi.includes(author.toLowerCase());
+  const reviews = await github.paginate(github.rest.pulls.listReviews, {
+    owner,
+    repo,
+    pull_number: prNumber,
+    per_page: 100,
+  });
+  const latest = new Map();
+  for (const r of reviews) {
+    // A later plain comment must not erase an earlier approval.
+    if (r.user && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) {
+      latest.set(r.user.login, r);
+    }
+  }
+  let approvals = 0;
+  for (const [login, r] of latest) {
+    if (r.state === 'APPROVED' && r.commit_id === pr.head.sha && login !== author && (await isMaintainer(login))) {
+      approvals += 1;
+    }
+  }
+  if (needsTwo && approvals < 2) {
+    failures.push(`Author is on the conflict-of-interest list: 2 independent maintainer approvals needed (have ${approvals}).`);
+  }
+
+  // 5. Publish as the single required commit status.
+  await setStatus(failures.length ? 'failure' : 'success', failures[0] || 'All WOCS checks passed');
+  if (core && core.summary) {
+    await core.summary.addHeading('WOCS guard').addList(failures.length ? failures : ['All checks passed']).write();
+  }
+  return failures;
+};

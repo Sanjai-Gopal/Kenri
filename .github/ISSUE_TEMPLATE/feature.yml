@@ -1,0 +1,16 @@
+name: Feature Request
+description: Propose a new feature or enhancement
+labels: ["type/feature", "status/needs-triage"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What should this feature accomplish and why?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+    validations:
+      required: true

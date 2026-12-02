@@ -1,0 +1,15 @@
+id: in.example.merit-scholarship
+jurisdiction: IN
+authority: Example Education Board (synthetic)
+names:
+  en: Example Merit Scholarship (Synthetic)
+  hi: उदाहरण मेधा छात्रवृत्ति (कृत्रिम)
+categories:
+  - scholarship
+  - education
+official_url: https://example.org/merit-scholarship
+application_url: https://example.org/merit-scholarship/apply
+languages:
+  - en
+  - hi
+benefit_summary: Synthetic example scholarship used for engine conformance and onboarding.

@@ -1,0 +1,16 @@
+name: Bug Report
+description: Report a bug in the engine, CLI tools, API, or web portal
+labels: ["type/bug", "status/needs-triage"]
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce (synthetic data only)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true

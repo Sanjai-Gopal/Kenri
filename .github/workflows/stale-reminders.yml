@@ -1,0 +1,18 @@
+name: stale-reminders
+on:
+  schedule:
+    - cron: "0 9 * * *"
+
+permissions:
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9 # TODO: pin to full commit SHA
+        with:
+          days-before-issue-stale: 7
+          days-before-issue-close: -1
+          stale-issue-message: "Friendly reminder: this issue has been inactive for 7 days. Please share an update or a maintainer will unassign it in 3 days to keep the WOCS pool open."
+          stale-issue-label: "status/stale"

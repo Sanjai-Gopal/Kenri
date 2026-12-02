@@ -1,0 +1,48 @@
+{
+  "version": "0.1.0",
+  "vectors": [
+    {
+      "name": "at_income_cap_eligible",
+      "scheme_id": "in.example.merit-scholarship",
+      "as_of": "2026-06-01",
+      "inputs": {
+        "dob": "2007-01-01",
+        "annual_family_income": 800000,
+        "enrolled": true
+      },
+      "expected_outcome": "eligible"
+    },
+    {
+      "name": "one_unit_over_cap_ineligible",
+      "scheme_id": "in.example.merit-scholarship",
+      "as_of": "2026-06-01",
+      "inputs": {
+        "dob": "2007-01-01",
+        "annual_family_income": 800001,
+        "enrolled": true
+      },
+      "expected_outcome": "ineligible"
+    },
+    {
+      "name": "missing_enrolled_needs_info",
+      "scheme_id": "in.example.merit-scholarship",
+      "as_of": "2026-06-01",
+      "inputs": {
+        "dob": "2007-01-01",
+        "annual_family_income": 500000
+      },
+      "expected_outcome": "needs_info"
+    },
+    {
+      "name": "before_effective_date_not_in_force",
+      "scheme_id": "in.example.merit-scholarship",
+      "as_of": "2026-03-31",
+      "inputs": {
+        "dob": "2007-01-01",
+        "annual_family_income": 500000,
+        "enrolled": true
+      },
+      "expected_outcome": "not_in_force"
+    }
+  ]
+}

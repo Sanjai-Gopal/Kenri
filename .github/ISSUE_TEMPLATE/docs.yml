@@ -1,0 +1,10 @@
+name: Documentation Issue
+description: Fix or improve documentation, guides, or tutorials
+labels: ["type/docs", "area/docs", "status/needs-triage"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What documentation needs updating?
+    validations:
+      required: true

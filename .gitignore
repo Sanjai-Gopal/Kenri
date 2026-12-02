@@ -1,0 +1,32 @@
+# Private planning & internal notes (never commit)
+private_docs/
+
+# Dependencies & caches
+node_modules/
+.pnpm-store/
+__pycache__/
+.venv/
+
+# Build outputs
+.next/
+out/
+dist/
+build/
+coverage/
+*.wasm
+*.wasm.br
+*.wasm.gz
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SynthReaper/Kenri/spec/scheme.schema.json",
+  "title": "Kenri Scheme Catalog Entry",
+  "type": "object",
+  "required": ["id", "jurisdiction", "authority", "names", "categories", "official_url", "languages"],
+  "properties": {
+    "id": { "type": "string" },
+    "jurisdiction": { "type": "string" },
+    "authority": { "type": "string" },
+    "names": { "type": "object", "additionalProperties": { "type": "string" } },
+    "categories": { "type": "array", "items": { "type": "string" } },
+    "official_url": { "type": "string", "format": "uri" },
+    "application_url": { "type": "string", "format": "uri" },
+    "languages": { "type": "array", "items": { "type": "string" } },
+    "benefit_summary": { "type": "string" }
+  }
+}

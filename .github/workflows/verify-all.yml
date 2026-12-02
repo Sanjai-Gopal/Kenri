@@ -1,0 +1,22 @@
+name: verify-all
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO: pin to full commit SHA
+      - uses: actions/setup-go@v5 # TODO: pin to full commit SHA
+        with:
+          go-version: "1.23"
+      - uses: actions/setup-node@v4 # TODO: pin to full commit SHA
+        with:
+          node-version: "22"
+      - name: Run verify script
+        run: bash scripts/verify.sh

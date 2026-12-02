@@ -1,0 +1,20 @@
+name: security
+on:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # TODO: pin to full commit SHA
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2 # TODO: pin to full commit SHA
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

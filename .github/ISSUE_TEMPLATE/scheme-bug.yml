@@ -1,0 +1,17 @@
+name: Scheme Bug
+description: Report an incorrect eligibility result or citation in an existing rulepack
+labels: ["type/bug", "area/rulepacks", "status/needs-triage"]
+body:
+  - type: input
+    id: rulepack_id
+    attributes:
+      label: Rulepack ID & Version
+      placeholder: "e.g., in.example.merit-scholarship@0.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Synthetic Input, Expected vs Actual Outcome, and Official Source Clause
+    validations:
+      required: true

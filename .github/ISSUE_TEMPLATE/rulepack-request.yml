@@ -1,0 +1,34 @@
+name: Rulepack Request
+description: Propose a new government benefit, scholarship, or grant rulepack
+labels: ["type/rulepack", "area/rulepacks", "status/needs-triage"]
+body:
+  - type: input
+    id: scheme
+    attributes:
+      label: Scheme Name & Jurisdiction
+      placeholder: "e.g., Central Sector Scholarship (IN)"
+    validations:
+      required: true
+  - type: input
+    id: source_url
+    attributes:
+      label: Official Source URL
+      placeholder: "https://..."
+    validations:
+      required: true
+  - type: input
+    id: reviewer
+    attributes:
+      label: Proposed Jurisdiction Reviewer
+      placeholder: "@github-handle"
+    validations:
+      required: true
+  - type: checkboxes
+    id: acceptance
+    attributes:
+      label: Acceptance Checklist
+      options:
+        - label: Official source URL is public and verifiable
+          required: true
+        - label: Only synthetic data will be used in test cases
+          required: true

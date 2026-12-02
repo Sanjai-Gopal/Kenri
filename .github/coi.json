@@ -1,0 +1,8 @@
+{
+  "description": "Conflict-of-interest register: maintainers, mentors, teammates, and close affiliates. Their PRs require 2 independent maintainer approvals and never carry the wocs label.",
+  "handles": [
+    "SynthReaper",
+    "TODO_CO_MAINTAINER_1",
+    "TODO_CO_MAINTAINER_2"
+  ]
+}
