@@ -6,14 +6,14 @@ Public benefits guidance usually tells people what they need to provide, but the
 
 ## What Kenri built
 
-Kenri uses a versioned rulepack and a Go evaluator running in the browser. Its current preview checks age and Pension Credit conditions for the UK free TV Licence. The user can leave an answer blank, see which condition is unresolved, and continue to TV Licensing for the official application process. The rulepack is a draft awaiting jurisdiction review. [Official guidance](https://www.tvlicensing.co.uk/check-if-you-need-one/for-your-home/aged-74-and-over-aud3)
+Kenri offers a searchable public benefits directory and runs selected checks with a Go evaluator in the browser. The current checks cover the UK free TV Licence, Help to Save and the Canadian Dental Care Plan. Users can leave an answer blank, see which condition is unresolved, and continue to the issuing authority. The three checks remain draft interpretations awaiting independent review.
 
 The same engine runs in native tests and in the WASM distributed with the portal. Automated checks test the age boundary, compare outcomes under mutated thresholds and verify the real exported artifact.
 
 ## Reproduce and review
 
 1. [Run the portal](../../README.md#run-kenri-locally) and reproduce the [example decisions](../../README.md#walk-through-a-check) with synthetic answers.
-2. [Read the rulepack](../../rulepacks/uk/tv-licensing/over-75/0.1.0.yaml) and compare its criteria to the linked authority guidance.
+2. [Read the rulepack](../../rulepacks/uk/tv-licensing/over-75/0.1.0.yaml) and compare its criteria with the [official TV Licensing guidance for people aged 74 and over](https://www.tvlicensing.co.uk/check-if-you-need-one/for-your-home/aged-74-and-over-aud3).
 3. [Inspect the verification workflow](../../.github/workflows/verify-all.yml) to see how CI builds and tests the shipped app.
 4. Check the [roadmap](../../ROADMAP.md) for independent review, deployment evidence and further real schemes.
 
