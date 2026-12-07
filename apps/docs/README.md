@@ -52,7 +52,7 @@ Edit [the catalog](../../apps/web/src/lib/programs.json) with the official guida
 
 ## Refresh GOV.UK listings in bulk
 
-Run these commands from the repository root. The first prints a proposed snapshot as JSON. The second saves it for review in [the GOV.UK catalog](../../apps/web/src/lib/programs.govuk.json).
+Run this command from the repository root to print a proposed GOV.UK snapshot as JSON, or use [the cloud import workflow](../../.github/workflows/import-benefits.yml) and [the Supabase import script](../../supabase/import-govuk.sql) to stage entries in the workspace.
 
 ```sh
 node scripts/import-govuk-programs.mjs

@@ -25,7 +25,11 @@ function localDate() {
     .map((part) => String(part).padStart(2, "0")).join("-");
 }
 
-export function EligibilityCheck({ program, check }: { program: string; check: Check }) {
+export function EligibilityCheck({ program, check, inlineRulepack }: {
+  program: string;
+  check: Check;
+  inlineRulepack?: Record<string, unknown>;
+}) {
   const [published, setPublished] = useState<PublishedCheck>();
   const [loadError, setLoadError] = useState(false);
   const [decision, setDecision] = useState<WasmDecision>();
@@ -37,14 +41,27 @@ export function EligibilityCheck({ program, check }: { program: string; check: C
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      fetch("/checks.json", { signal: controller.signal }).then((response) => {
-        if (!response.ok) throw new Error("Could not load checks");
-        return response.json();
-      }),
+      inlineRulepack
+        ? Promise.resolve(null)
+        : fetch("/checks.json", { signal: controller.signal }).then((response) => {
+          if (!response.ok) throw new Error("Could not load checks");
+          return response.json();
+        }),
       ensureWasmEngine(),
     ]).then(([manifest, engineReady]) => {
       if (controller.signal.aborted) return;
-      const current = manifest[program] as PublishedCheck | undefined;
+      const inlineMeta = inlineRulepack as { provenance?: { review_by?: unknown }; review_by?: unknown } | undefined;
+      const inlineReviewDue = typeof inlineMeta?.provenance?.review_by === "string"
+        ? inlineMeta.provenance.review_by
+        : typeof inlineMeta?.review_by === "string"
+          ? inlineMeta.review_by
+          : "2099-12-31";
+      const current: PublishedCheck | undefined = inlineRulepack
+        ? {
+          rulepack: inlineRulepack as PublishedCheck["rulepack"],
+          review_due: inlineReviewDue,
+        }
+        : (manifest?.[program] as PublishedCheck | undefined);
       if (!engineReady || current?.rulepack?.id !== check.id || !/^\d{4}-\d{2}-\d{2}$/.test(current.review_due) ||
           !Array.isArray(current.rulepack.inputs) || current.rulepack.inputs.some(({ id }) => !Object.hasOwn(check.questions, id))) {
         throw new Error("Could not load the selected checker");
@@ -54,7 +71,7 @@ export function EligibilityCheck({ program, check }: { program: string; check: C
       if (!controller.signal.aborted) setLoadError(true);
     });
     return () => controller.abort();
-  }, [program, check.id, attempt]);
+  }, [program, check.id, inlineRulepack, check.questions, attempt]);
 
   useEffect(() => {
     if (decision) resultHeading.current?.focus();
@@ -125,7 +142,7 @@ export function EligibilityCheck({ program, check }: { program: string; check: C
               <label className="question numeric-question" key={id}>
                 {question.label}
                 {question.hint && <small id={hintId}>{question.hint}</small>}
-                <input name={id} type="number" min={question.min} max={question.max} step="1" inputMode="numeric" aria-describedby={hintId} placeholder="Enter age" />
+                <input name={id} type="number" min={question.min} max={question.max} step="1" inputMode="numeric" aria-describedby={hintId} placeholder="Enter number" />
               </label>
             );
             return (
