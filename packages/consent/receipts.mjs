@@ -1,5 +1,31 @@
 // ADR-0006: ECDSA P-256 signed consent receipts via WebCrypto.
+import { bytesToBase64, base64ToBytes } from './encoding.mjs';
+
 const subtle = () => globalThis.crypto.subtle;
+
+/**
+ * Recursively canonicalize JSON values so nested objects preserve all keys in sorted order.
+ */
+export function canonicalizeValue(value) {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => canonicalizeValue(item));
+  }
+  const sorted = {};
+  for (const key of Object.keys(value).sort()) {
+    const entry = value[key];
+    if (entry !== undefined) {
+      sorted[key] = canonicalizeValue(entry);
+    }
+  }
+  return sorted;
+}
+
+export function canonicalJson(payload) {
+  return JSON.stringify(canonicalizeValue(payload));
+}
 
 export async function generateReceiptKeyPair() {
   return subtle().generateKey(
@@ -10,22 +36,22 @@ export async function generateReceiptKeyPair() {
 }
 
 export async function signReceipt(privateKey, payload) {
-  const canonical = JSON.stringify(payload, Object.keys(payload).sort());
+  const canonical = canonicalJson(payload);
   const data = new TextEncoder().encode(canonical);
   const sig = await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, data);
   return {
     payload,
     alg: 'ES256',
-    signature: Buffer.from(new Uint8Array(sig)).toString('base64'),
+    signature: bytesToBase64(sig),
   };
 }
 
 export async function verifyReceipt(publicKey, signedReceipt) {
-  const canonical = JSON.stringify(
-    signedReceipt.payload,
-    Object.keys(signedReceipt.payload).sort(),
-  );
+  if (!signedReceipt || typeof signedReceipt !== 'object' || signedReceipt.alg !== 'ES256') {
+    return false;
+  }
+  const canonical = canonicalJson(signedReceipt.payload);
   const data = new TextEncoder().encode(canonical);
-  const sig = Uint8Array.from(Buffer.from(signedReceipt.signature, 'base64'));
+  const sig = base64ToBytes(signedReceipt.signature);
   return subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, publicKey, sig, data);
 }
