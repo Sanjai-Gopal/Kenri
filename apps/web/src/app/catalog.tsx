@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
+  loadCachedCatalogSearch,
+  saveCachedCatalogSearch,
   searchLivePrograms,
   programDetailHref,
   saveProgramHref,
@@ -49,6 +51,8 @@ const [facets, setFacets] =
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [cloudError, setCloudError] = useState(false);
+  const [usingCachedFallback, setUsingCachedFallback] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [moreError, setMoreError] = useState(false);
 
   const grid = useRef<HTMLUListElement>(null);
@@ -65,6 +69,7 @@ const [facets, setFacets] =
     setLoading(true);
     setLoadingMore(false);
     setCloudError(false);
+    setUsingCachedFallback(false);
     setMoreError(false);
   }
 
@@ -94,27 +99,39 @@ const [facets, setFacets] =
 
     setLoading(true);
     setCloudError(false);
+    setUsingCachedFallback(false);
+
+    const searchParams = {
+      query: filters.query,
+      region: filters.region,
+      category: filters.category,
+      hasCheck: filters.checksOnly,
+      limit: pageSize,
+    };
 
     const timer = window.setTimeout(() => {
-      void searchLivePrograms(
-        {
-          query: filters.query,
-          region: filters.region,
-          category: filters.category,
-          hasCheck: filters.checksOnly,
-          limit: pageSize,
-        },
-        controller.signal,
-      )
+      void searchLivePrograms(searchParams, controller.signal)
         .then((page) => {
           if (controller.signal.aborted) return;
 
+          saveCachedCatalogSearch(searchParams, page);
           setResult(page);
           setFacets(page.facets);
+          setUsingCachedFallback(false);
           setLoading(false);
         })
         .catch(() => {
           if (controller.signal.aborted) return;
+
+          const cached = loadCachedCatalogSearch(searchParams);
+          if (cached) {
+            setResult(cached);
+            setFacets(cached.facets);
+            setUsingCachedFallback(true);
+            setCloudError(false);
+            setLoading(false);
+            return;
+          }
 
           setCloudError(true);
           setLoading(false);
@@ -126,7 +143,7 @@ const [facets, setFacets] =
       controller.abort();
       activeRequest.current?.abort();
     };
-  }, [filters, ready]);
+  }, [filters, ready, retryTick]);
 
   // Restore keyboard focus after loading more programs.
   useEffect(() => {
@@ -287,7 +304,34 @@ const categories = [
         </div>
       </div>
       <div className="catalog-results">
-        {cloudError && <p className="checker-message" role="alert">Published listings could not load from the database. Check your connection or workspace configuration.</p>}
+        {cloudError && (
+          <div className="checker-message" role="alert">
+            <span>
+              Published listings could not load from the database. Check your connection or workspace configuration.
+            </span>{" "}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setRetryTick((prev) => prev + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {usingCachedFallback && (
+          <div className="checker-message" role="status">
+            <span>
+              Offline or unreachable — showing saved catalog listings.
+            </span>{" "}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setRetryTick((prev) => prev + 1)}
+            >
+              Retry
+            </button>
+          </div>
+        )}
         <div className="popular" role="group" aria-label="Popular support types">
           {popular.map((name) => (
             <button key={name} type="button" aria-pressed={category === name} onClick={() => change({ ...filters, category: category === name ? "" : name })}>{name}</button>
