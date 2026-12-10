@@ -12,6 +12,7 @@ import {
   type ProgramSearchFacets,
 } from "../lib/cloud-programs";
 import { CategoryIcon, Icon } from "./ui-icon";
+import { groupRegions } from "../lib/region-search";
 
 const popular = ["Income & savings", "Health", "Housing", "Education", "Families"];
 const pageSize = 9;
@@ -242,27 +243,23 @@ setFacets(page.facets);
 
   const { query, region, category, checksOnly } = filters;
 
-  const results = (result?.programs ?? []).map(
-    (program) => ({
-      ...program,
-      hasCheck: Boolean(toCheckFromLive(program)),
-    }),
-  );
+  const results = (result?.programs ?? []).map((program) => ({
+    ...program,
+    hasCheck: Boolean(toCheckFromLive(program)),
+  }));
 
   const regions = [
-  ...new Set(
-    facets.regions.concat(region || []),
-  ),
-].sort();
+    ...new Set(facets.regions.concat(region || [])),
+  ].sort();
 
-const categories = [
-  ...new Set(
-    facets.categories.concat(category || []),
-  ),
-].sort();
+  const groupedRegions = groupRegions(regions);
 
+  const categories = [
+    ...new Set(facets.categories.concat(category || [])),
+  ].sort();
   const totalCount = result?.total_count ?? 0;
   const catalogCount = result?.catalog_count ?? 0;
+
 
   return (
     <div className="catalog">
@@ -274,7 +271,11 @@ const categories = [
         <div className="filters">
           <label>Country or region<select value={region} onChange={(event) => change({ ...filters, region: event.target.value })}>
             <option value="">All regions</option>
-            {regions.map((name) => <option key={name}>{name}</option>)}
+            {groupedRegions.map(({ group, regions: groupNames }) => (
+              <optgroup key={group} label={group}>
+                {groupNames.map((name) => <option key={name} value={name}>{name}</option>)}
+              </optgroup>
+            ))}
           </select></label>
           <label>Type of support<select value={category} onChange={(event) => change({ ...filters, category: event.target.value })}>
             <option value="">All types of support</option>
