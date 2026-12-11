@@ -125,3 +125,16 @@ test('vault, receipts, and sharing execute without global Buffer', async () => {
     globalThis.Buffer = originalBuffer;
   }
 });
+
+test('receipts preserve own __proto__ properties in canonical signature', async () => {
+  const kp = await generateReceiptKeyPair();
+  const payload = JSON.parse('{"__proto__":{"purpose":"allowed"},"purpose":"x"}');
+  const receipt = await signReceipt(kp.privateKey, payload);
+  assert.equal(await verifyReceipt(kp.publicKey, receipt), true);
+
+  const tampered = {
+    ...receipt,
+    payload: JSON.parse('{"__proto__":{"purpose":"tampered"},"purpose":"x"}'),
+  };
+  assert.equal(await verifyReceipt(kp.publicKey, tampered), false);
+});

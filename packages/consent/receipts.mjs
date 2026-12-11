@@ -13,7 +13,7 @@ export function canonicalizeValue(value) {
   if (Array.isArray(value)) {
     return value.map((item) => canonicalizeValue(item));
   }
-  const sorted = {};
+  const sorted = Object.create(null);
   for (const key of Object.keys(value).sort()) {
     const entry = value[key];
     if (entry !== undefined) {
@@ -47,7 +47,12 @@ export async function signReceipt(privateKey, payload) {
 }
 
 export async function verifyReceipt(publicKey, signedReceipt) {
-  if (!signedReceipt || typeof signedReceipt !== 'object' || signedReceipt.alg !== 'ES256') {
+  if (
+    !signedReceipt ||
+    typeof signedReceipt !== 'object' ||
+    signedReceipt.alg !== 'ES256' ||
+    typeof signedReceipt.signature !== 'string'
+  ) {
     return false;
   }
   const canonical = canonicalJson(signedReceipt.payload);

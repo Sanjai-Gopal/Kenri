@@ -28,3 +28,5 @@ Significant user-facing changes belong here. Release entries should use the rele
 ### Upgrade note
 
 Keep `/sw.js` available when upgrading a deployment from the original preview. See the [deployment guide](apps/docs/README.md#update-and-roll-back) for migration and rollback.
+
+**Consent sharing & receipt format migration (`packages/consent`):** Sharing envelopes now require `ECDH-P256+HKDF-SHA256+AES-256-GCM` with a 16-byte `salt`, and consent receipts use recursive canonical JSON serialization (preserving nested keys and own `__proto__` properties). Legacy `ECDH-P256+AES-256-GCM` sharing envelopes and nested-payload receipts signed with the prior serializer are incompatible; callers must re-encrypt sharing envelopes and reissue affected receipts before upgrading.
