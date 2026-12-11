@@ -24,6 +24,8 @@ interface Proposal {
   evidence: string;
   status: Status;
   version: number;
+  questions_spec?: Record<string, unknown> | null;
+  rulepack_spec?: Record<string, unknown> | null;
 }
 interface Event { id: number; action: string; note: string; happened_at: string }
 interface RoleEvent extends Event {
@@ -54,7 +56,7 @@ const queuePageSize = 20;
 const memberPageSize = 25;
 const isAdmin = (role: Role | undefined) => role === "admin" || role === "master_admin";
 const canWithdraw = (role: Role | undefined) => role === "moderator" || isAdmin(role);
-type TextField = Exclude<keyof Proposal, "id" | "author_id" | "status" | "version">;
+type TextField = Exclude<keyof Proposal, "id" | "author_id" | "status" | "version" | "questions_spec" | "rulepack_spec">;
 interface DraftEdits { version: number | null; fields: Partial<Record<TextField, string>> }
 let workspaceClient: SupabaseClient | undefined;
 const pendingProgramStorage = "kenri-pending-program";
@@ -133,6 +135,8 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
   const [members, setMembers] = useState<Member[]>([]);
   const [memberPage, setMemberPage] = useState(0);
   const [memberCount, setMemberCount] = useState(0);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberRoleFilter, setMemberRoleFilter] = useState<Role | "">("");
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [outsideQueue, setOutsideQueue] = useState<Proposal | null>(null);
   const [events, setEvents] = useState<Event[]>([]);
@@ -149,6 +153,13 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<"submissions" | "builder" | "imports" | "team" | "account">(
+    pendingProgram ? "account" : "submissions",
+  );
+
+  useEffect(() => {
+    if (pendingProgram) setWorkspaceTab("account");
+  }, [pendingProgram]);
 
   useEffect(() => {
     let active = true;
@@ -230,10 +241,11 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
   const own = item && item.author_id === member?.id;
   const editable = own && (item.status === "draft" || item.status === "changes_requested");
   const needsReconciliation = Boolean(edits && !creating && (!editable || item?.version !== edits.version));
+  const canOverrideReview = member?.role === "master_admin";
   if (item && member) {
     if (editable) actions.push("submit");
-    if (item.status === "submitted" && !own && member.role !== "contributor") actions.push("approve", "request_changes");
-    if (item.status === "approved" && !own && member.role !== "contributor") actions.push("request_changes");
+    if (item.status === "submitted" && (!own || canOverrideReview) && member.role !== "contributor") actions.push("approve", "request_changes");
+    if (item.status === "approved" && (!own || canOverrideReview) && member.role !== "contributor") actions.push("request_changes");
     if (item.status === "approved" && isAdmin(member.role)) actions.push("publish");
     if (item.status === "published" && canWithdraw(member.role)) actions.push("withdraw");
   }
@@ -323,15 +335,51 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
       </div>
       {error && <p className="checker-message" role="alert">{error}</p>}
       {message && <p className="checker-message" role="status">{message}</p>}
-      {showEditorial && (
-        <nav className="workspace-nav" aria-label="Dashboard sections">
-          <a href="#workspace-queue">{member.role === "contributor" ? "My submissions" : "Editorial queue"}</a>
-          <a href="#workspace-imports">Source imports</a>
-          {isAdmin(member.role) && <a href="#workspace-team">Members and roles</a>}
-          {member.role === "master_admin" && <a href="#workspace-audit">Access audit</a>}
-          <a href="#workspace-account">My account</a>
-        </nav>
-      )}
+      {showEditorial && (() => {
+        const tabs: Array<{ id: "submissions" | "builder" | "imports" | "team" | "account"; label: string }> = [
+          { id: "submissions", label: `${member.role === "contributor" ? "My submissions" : "Editorial queue"} (${Object.values(counts).reduce((sum, count) => sum + count, 0)})` },
+          { id: "builder", label: "Scheme builder" },
+          { id: "imports", label: `Source imports (${inbox.length})` },
+          ...(isAdmin(member.role) ? [{ id: "team" as const, label: `Team & audit (${memberCount})` }] : []),
+          { id: "account", label: "Account & saved" },
+        ];
+        return (
+          <div
+            className="workspace-nav"
+            role="tablist"
+            aria-label="Workspace sections"
+            onKeyDown={(event) => {
+              const currentIndex = tabs.findIndex((t) => t.id === workspaceTab);
+              if (currentIndex === -1) return;
+              let nextIndex = -1;
+              if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+              else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+              else if (event.key === "Home") nextIndex = 0;
+              else if (event.key === "End") nextIndex = tabs.length - 1;
+              if (nextIndex === -1) return;
+              event.preventDefault();
+              const nextTab = tabs[nextIndex];
+              setWorkspaceTab(nextTab.id);
+              document.getElementById(`workspace-tab-${nextTab.id}`)?.focus();
+            }}
+          >
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                id={`workspace-tab-${t.id}`}
+                type="button"
+                role="tab"
+                aria-selected={workspaceTab === t.id}
+                aria-controls={`workspace-panel-${t.id}`}
+                tabIndex={workspaceTab === t.id ? 0 : -1}
+                onClick={() => setWorkspaceTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        );
+      })()}
       {member?.role === "user" && (
         <section className="panel workspace-members">
           <h2>Help maintain the directory</h2>
@@ -342,43 +390,50 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
         </section>
       )}
       {showEditorial && (
-        <WorkspaceTools
-          client={client}
-          onBulkDone={() => setRefresh((value) => value + 1)}
-          onApplyDraft={(draft: Partial<BulkSchemeRow>) => {
-            const hasFields = Boolean(
-              draft.title || draft.region || draft.category || draft.authority || draft.source || draft.description || draft.evidence,
-            );
-            if (hasFields) {
-              setCreating(true);
-              setSelected(undefined);
-              setEdits({
-                version: null,
-                fields: {
-                  ...(draft.title ? { title: draft.title } : {}),
-                  ...(draft.region ? { region: draft.region } : {}),
-                  ...(draft.category ? { category: draft.category } : {}),
-                  ...(draft.authority ? { authority: draft.authority } : {}),
-                  ...(draft.source ? { source: draft.source } : {}),
-                  ...(draft.description ? { description: draft.description } : {}),
-                  ...(draft.evidence ? { evidence: draft.evidence } : {}),
-                },
-              });
-            } else if (!creating && !editable) {
-              setCreating(true);
-              setSelected(undefined);
-            }
-            setDraftSpecs((current) => ({
-              ...current,
-              ...(draft.slug ? { slug: draft.slug } : {}),
-              ...(draft.questions_spec ? { questions_spec: draft.questions_spec } : {}),
-              ...(draft.rulepack_spec ? { rulepack_spec: draft.rulepack_spec } : {}),
-            }));
-          }}
-        />
+        <div id="workspace-panel-builder" role="tabpanel" aria-labelledby="workspace-tab-builder" hidden={workspaceTab !== "builder"}>
+          <WorkspaceTools
+            client={client}
+            onBulkDone={({ submitted, skipped }) => {
+              setMessage(`Submitted ${submitted} scheme(s).${skipped ? ` Skipped ${skipped} invalid row(s).` : ""}`);
+              setRefresh((value) => value + 1);
+              setWorkspaceTab("submissions");
+            }}
+            onApplyDraft={(draft: Partial<BulkSchemeRow>) => {
+              const hasFields = Boolean(
+                draft.title || draft.region || draft.category || draft.authority || draft.source || draft.description || draft.evidence,
+              );
+              if (hasFields) {
+                setCreating(true);
+                setSelected(undefined);
+                setEdits({
+                  version: null,
+                  fields: {
+                    ...(draft.title ? { title: draft.title } : {}),
+                    ...(draft.region ? { region: draft.region } : {}),
+                    ...(draft.category ? { category: draft.category } : {}),
+                    ...(draft.authority ? { authority: draft.authority } : {}),
+                    ...(draft.source ? { source: draft.source } : {}),
+                    ...(draft.description ? { description: draft.description } : {}),
+                    ...(draft.evidence ? { evidence: draft.evidence } : {}),
+                  },
+                });
+              } else if (!creating && !editable) {
+                setCreating(true);
+                setSelected(undefined);
+              }
+              setDraftSpecs((current) => ({
+                ...current,
+                ...(draft.slug ? { slug: draft.slug } : {}),
+                ...(draft.questions_spec ? { questions_spec: draft.questions_spec } : {}),
+                ...(draft.rulepack_spec ? { rulepack_spec: draft.rulepack_spec } : {}),
+              }));
+              setWorkspaceTab("submissions");
+            }}
+          />
+        </div>
       )}
       {showEditorial && (
-        <div className="workspace-grid">
+        <div id="workspace-panel-submissions" role="tabpanel" aria-labelledby="workspace-tab-submissions" className="workspace-grid" hidden={workspaceTab !== "submissions"}>
           <section className="panel workspace-list" id="workspace-queue">
             <h2>{member.role === "contributor" ? "My submissions" : "Editorial queue"}</h2>
             <label>Filter by status<select disabled={busy} value={filter} onChange={(event) => changeQueue(event.target.value as Status | "")}>
@@ -439,16 +494,40 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
               </form>
             ) : item ? (
               <>
-                <span className="tag">{statuses[item.status]}</span>
+                <div className="actions" aria-label="Workflow progress">
+                  <span className="tag check-tag">{statuses[item.status]}</span>
+                  {(["draft", "submitted", "approved", "published"] as Status[]).map((step, i) => (
+                    <span key={step} className={item.status === step ? "tag check-tag" : "tag"}>
+                      {i + 1}. {statuses[step]}
+                    </span>
+                  ))}
+                </div>
                 <h2>{item.title}</h2>
                 <p>{item.region} · {item.category} · {item.authority}</p>
                 <p>{item.description}</p>
                 <a href={/^https:\/\//.test(item.source) ? item.source : undefined} rel="noreferrer">Read official source <Icon name="external" /></a>
                 <h3>Review evidence</h3>
                 <p className="workspace-evidence">{item.evidence}</p>
+                {(item.questions_spec && Object.keys(item.questions_spec).length > 0) && (
+                  <details className="workspace-actions">
+                    <summary>Attached questions_spec ({Object.keys(item.questions_spec).length} inputs)</summary>
+                    <pre className="workspace-evidence">{JSON.stringify(item.questions_spec, null, 2)}</pre>
+                  </details>
+                )}
+                {(item.rulepack_spec && Object.keys(item.rulepack_spec).length > 0) && (
+                  <details className="workspace-actions">
+                    <summary>Attached rulepack_spec</summary>
+                    <pre className="workspace-evidence">{JSON.stringify(item.rulepack_spec, null, 2)}</pre>
+                  </details>
+                )}
               </>
             ) : <p>Select a listing to see its source, review history and next actions.</p>}
 
+            {!creating && item && own && item.status === "submitted" && actions.length === 0 && (
+              <p className="checker-message" role="status">
+                Waiting for independent review: another reviewer or moderator must approve your submission before it can be published.
+              </p>
+            )}
             {!creating && item && actions.length > 0 && (
               <form key={`${item.id}-${item.version}-actions`} className="workspace-actions" onSubmit={(event) => {
                 event.preventDefault();
@@ -469,20 +548,20 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
               </form>
             )}
             {!creating && item && events.length > 0 && (
-              <section className="workspace-actions">
-                <h3>Review history</h3>
+              <details className="workspace-actions">
+                <summary><strong>Review history ({events.length})</strong></summary>
                 <ul>{events.map((event) => <li key={event.id}><strong>{event.action.replaceAll("_", " ")}</strong>
                   <time dateTime={event.happened_at}> {new Date(event.happened_at).toLocaleDateString()}</time>
                   {event.note && <p>{event.note}</p>}</li>)}</ul>
-              </section>
+              </details>
             )}
           </section>
         </div>
       )}
-      {showEditorial && (
-        <section className="panel workspace-members" id="workspace-imports">
+      {showEditorial && workspaceTab === "imports" && (
+        <section id="workspace-panel-imports" role="tabpanel" aria-labelledby="workspace-tab-imports" className="panel workspace-members">
           <h2>Source import queue</h2>
-          <p>Claim a GOV.UK guide to create a private draft. Check the official source before submitting it.</p>
+          <p>Claim an imported official guide to create a private draft. Verify the official source before submitting it.</p>
           {inbox.length ? <ul className="workspace-imports">
             {inbox.map((candidate) => <li key={candidate.source}>
               <span><a href={candidate.source} rel="noreferrer">{candidate.title}</a><small> · {candidate.category}</small></span>
@@ -496,6 +575,7 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
                     setEvents([]);
                     setSelected((response.data as Proposal).id);
                     setCreating(false);
+                    setWorkspaceTab("submissions");
                   }
                   return response;
                 }, "Source claimed as a draft.");
@@ -504,11 +584,34 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
           </ul> : <p>No unclaimed guides are available.</p>}
         </section>
       )}
-      {member && isAdmin(member.role) && (
+      {member && isAdmin(member.role) && workspaceTab === "team" && (
+        <div id="workspace-panel-team" role="tabpanel" aria-labelledby="workspace-tab-team">
         <section className="panel workspace-members" id="workspace-team">
           <h2>Members and roles</h2>
-          <p>Admins can manage member and reviewer roles. Master admins can also grant or remove administrator access.</p>
-          {members.map((person) => (
+          <p>Assign member, contributor, moderator, reviewer, or administrator access.</p>
+          <div className="actions">
+            {roleOptions.map((r) => (
+              <span key={r} className="tag">
+                {roles[r].label}: {members.filter((m) => m.role === r).length}
+              </span>
+            ))}
+          </div>
+          <div className="filters">
+            <label>Search members
+              <input type="search" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Filter by display name…" />
+            </label>
+            <label>Filter by role
+              <select value={memberRoleFilter} onChange={(e) => setMemberRoleFilter(e.target.value as Role | "")}>
+                <option value="">All roles</option>
+                {roleOptions.map((role) => <option key={role} value={role}>{roles[role].label}</option>)}
+              </select>
+            </label>
+          </div>
+          {members.filter((person) => {
+            const matchesName = !memberSearch.trim() || person.display_name.toLowerCase().includes(memberSearch.trim().toLowerCase());
+            const matchesRole = !memberRoleFilter || person.role === memberRoleFilter;
+            return matchesName && matchesRole;
+          }).map((person) => (
             <form key={`${person.id}-${person.role}`} onSubmit={(event) => {
               event.preventDefault();
               const role = new FormData(event.currentTarget).get("role");
@@ -530,23 +633,29 @@ function Dashboard({ client, pendingProgram, onClearProgram }: {
             <button className="secondary" type="button" disabled={busy || (memberPage + 1) * memberPageSize >= memberCount} onClick={() => setMemberPage(memberPage + 1)}>Next members</button>
           </div>}
         </section>
-      )}
       {member?.role === "master_admin" && (
         <section className="panel workspace-members" id="workspace-audit">
-          <h2>Access audit</h2>
-          <p>The latest role changes, including the member and administrator involved.</p>
-          {roleEvents.length ? <ul className="workspace-imports">{roleEvents.map((event) => (
-            <li key={event.id}>
-              <div><strong>{event.subject?.display_name ?? "Deleted member"}</strong>
-                <p>{event.note.replaceAll("master_admin", "master admin")} · Changed by {event.actor?.display_name ?? "Deleted member"}</p></div>
-              <time dateTime={event.happened_at}>{new Date(event.happened_at).toLocaleDateString()}</time>
-            </li>
-          ))}</ul> : <p>No role changes have been recorded yet.</p>}
+          <details>
+            <summary><strong>Access audit ({roleEvents.length})</strong></summary>
+            {roleEvents.length ? <ul className="workspace-imports">{roleEvents.map((event) => (
+              <li key={event.id}>
+                <div><strong>{event.subject?.display_name ?? "Deleted member"}</strong>
+                  <p>{event.note.replaceAll("master_admin", "master admin")} · Changed by {event.actor?.display_name ?? "Deleted member"}</p></div>
+                <time dateTime={event.happened_at}>{new Date(event.happened_at).toLocaleDateString()}</time>
+              </li>
+            ))}</ul> : <p>No role changes have been recorded yet.</p>}
+          </details>
         </section>
       )}
-      {member && <WorkspaceAccount client={client} displayName={member.display_name} refresh={refresh}
-        pendingProgram={pendingProgram} onClearProgram={onClearProgram}
-        onProfileSaved={(name) => setMember((current) => current && { ...current, display_name: name })} />}
+        </div>
+      )}
+      {member && (!showEditorial || workspaceTab === "account") && (
+        <div id="workspace-panel-account" role="tabpanel" aria-labelledby="workspace-tab-account">
+          <WorkspaceAccount client={client} displayName={member.display_name} refresh={refresh}
+            pendingProgram={pendingProgram} onClearProgram={onClearProgram}
+            onProfileSaved={(name) => setMember((current) => current && { ...current, display_name: name })} />
+        </div>
+      )}
     </>
   );
 }

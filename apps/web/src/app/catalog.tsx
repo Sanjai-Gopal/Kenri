@@ -51,6 +51,7 @@ const [facets, setFacets] =
   const [loadingMore, setLoadingMore] = useState(false);
   const [cloudError, setCloudError] = useState(false);
   const [moreError, setMoreError] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
 
   const grid = useRef<HTMLUListElement>(null);
   const nextFocus = useRef<number | null>(null);
@@ -59,7 +60,7 @@ const [facets, setFacets] =
     useRef<AbortController | null>(null);
 
   function resetResults() {
-    activeRequest.current?.abort();
+    activeRequest.current?.abort("reset");
     nextFocus.current = null;
 
     setResult(null);
@@ -124,10 +125,10 @@ const [facets, setFacets] =
 
     return () => {
       window.clearTimeout(timer);
-      controller.abort();
-      activeRequest.current?.abort();
+      controller.abort("cleanup");
+      activeRequest.current?.abort("cleanup");
     };
-  }, [filters, ready]);
+  }, [filters, ready, retryTick]);
 
   // Restore keyboard focus after loading more programs.
   useEffect(() => {
@@ -288,7 +289,12 @@ setFacets(page.facets);
         </div>
       </div>
       <div className="catalog-results">
-        {cloudError && <p className="checker-message" role="alert">Published listings could not load from the database. Check your connection or workspace configuration.</p>}
+        {cloudError && (
+          <div className="checker-message" role="alert">
+            <p>Published listings could not load from the database. Check your connection or try again.</p>
+            <button type="button" className="secondary" onClick={() => setRetryTick((n) => n + 1)}>Retry</button>
+          </div>
+        )}
         <div className="popular" role="group" aria-label="Popular support types">
           {popular.map((name) => (
             <button key={name} type="button" aria-pressed={category === name} onClick={() => change({ ...filters, category: category === name ? "" : name })}>{name}</button>
@@ -313,21 +319,38 @@ setFacets(page.facets);
         ) : (
           <>
             <ul className="program-grid" ref={grid}>
-              {results.map((program) => (
-                <li className="panel program-card" key={program.id}>
-                  <div className="card-top"><CategoryIcon category={category || program.category} /><span className={program.hasCheck ? "tag check-tag" : "tag"}>{program.hasCheck ? "Private check" : "Official guidance"}</span></div>
-                  <p className="card-meta">{program.region} <span aria-hidden="true">·</span> {program.category}</p>
-                  <h3>
-                    <Link href={programDetailHref(program.id)} prefetch={false}>{program.title}</Link>
-                  </h3>
-                  <p className="card-description">{program.description}</p>
-                  <div className="card-actions">
-                    {workspaceKey && <Link className="card-save" href={saveProgramHref(`published-${program.id}`)}
-                      aria-label={`Save ${program.title} for later`} prefetch={false}>Save for later</Link>}
-                    <span className="card-arrow"><Icon name="arrow" /></span>
-                  </div>
-                </li>
-              ))}
+              {results.map((program) => {
+                const rpInputs = (program.rulepack_spec as { inputs?: unknown } | undefined)?.inputs;
+                const qs = program.questions_spec;
+                const questionCount = Array.isArray(rpInputs) && qs
+                  ? rpInputs.filter((inp) => inp && typeof inp === "object" && typeof (inp as { id?: unknown }).id === "string" && Object.hasOwn(qs, (inp as { id: string }).id)).length
+                  : qs
+                    ? Object.keys(qs).length
+                    : 0;
+                return (
+                  <li className="panel program-card" key={program.id}>
+                    <div className="card-top">
+                      <CategoryIcon category={category || program.category} />
+                      <span className={program.hasCheck ? "tag check-tag" : "tag"}>
+                        {program.hasCheck ? `Private check · ${questionCount}q` : "Official guidance"}
+                      </span>
+                    </div>
+                    <p className="card-meta">{program.region} <span aria-hidden="true">·</span> {program.category}</p>
+                    <h3>
+                      <Link href={programDetailHref(program.id)} prefetch={false}>{program.title}</Link>
+                    </h3>
+                    <p className="card-description">{program.description}</p>
+                    <p className="card-meta">
+                      {program.authority} <span aria-hidden="true">·</span> {program.published_at.slice(0, 10)}
+                    </p>
+                    <div className="card-actions">
+                      {workspaceKey && <Link className="card-save" href={saveProgramHref(`published-${program.id}`)}
+                        aria-label={`Save ${program.title} for later`} prefetch={false}>Save for later</Link>}
+                      <span className="card-arrow"><Icon name="arrow" /></span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
             {!loading && !cloudError && totalCount > pageSize && (
   <div className="more-results">
