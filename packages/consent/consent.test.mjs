@@ -56,4 +56,85 @@ test('ECDH P-256 + AES-GCM recipient-bound receipt sharing', async () => {
   const env = await encryptForRecipient(sender.privateKey, recipient.publicKey, receipt);
   const dec = await decryptFromSender(recipient.privateKey, sender.publicKey, env);
   assert.deepEqual(dec, receipt);
+  await assert.rejects(
+    () => decryptFromSender(recipient.privateKey, sender.publicKey, { ...env, alg: 'AES-128-CBC' }),
+    /Unsupported sharing envelope algorithm/,
+  );
+});
+
+test('nested receipt payloads preserve canonical keys and detect nested tampering', async () => {
+  const kp = await generateReceiptKeyPair();
+  const payload = {
+    purpose: 'eligibility-check',
+    recipient: 'local-wasm',
+    evidence: {
+      scheme: 'pm-scholarship',
+      nested: { zKey: 10, aKey: 'valid' },
+      tags: ['income', 'residency'],
+    },
+    issued_at: '2026-12-09T00:00:00Z',
+  };
+  const receipt = await signReceipt(kp.privateKey, payload);
+  assert.equal(await verifyReceipt(kp.publicKey, receipt), true);
+
+  // Reordered nested object keys must still verify
+  const reordered = {
+    ...receipt,
+    payload: {
+      ...payload,
+      evidence: {
+        tags: ['income', 'residency'],
+        nested: { aKey: 'valid', zKey: 10 },
+        scheme: 'pm-scholarship',
+      },
+    },
+  };
+  assert.equal(await verifyReceipt(kp.publicKey, reordered), true);
+
+  // Tampering a nested field must fail verification
+  const tampered = {
+    ...receipt,
+    payload: {
+      ...payload,
+      evidence: {
+        ...payload.evidence,
+        nested: { zKey: 99, aKey: 'valid' },
+      },
+    },
+  };
+  assert.equal(await verifyReceipt(kp.publicKey, tampered), false);
+});
+
+test('vault, receipts, and sharing execute without global Buffer', async () => {
+  const originalBuffer = globalThis.Buffer;
+  globalThis.Buffer = undefined;
+  try {
+    const profile = { dob: '2007-01-01', meta: { verified: true } };
+    const vaultEnv = await encryptVault('buffer-free-passphrase', profile, 600_000);
+    assert.deepEqual(await decryptVault('buffer-free-passphrase', vaultEnv), profile);
+
+    const kp = await generateReceiptKeyPair();
+    const signed = await signReceipt(kp.privateKey, { purpose: 'browser-test', nested: { ok: true } });
+    assert.equal(await verifyReceipt(kp.publicKey, signed), true);
+
+    const sender = await generateECDHKeyPair();
+    const recipient = await generateECDHKeyPair();
+    const sharedEnv = await encryptForRecipient(sender.privateKey, recipient.publicKey, signed);
+    assert.deepEqual(await decryptFromSender(recipient.privateKey, sender.publicKey, sharedEnv), signed);
+  } finally {
+    globalThis.Buffer = originalBuffer;
+  }
+});
+
+test('receipts preserve own __proto__ properties in canonical signature', async () => {
+  const kp = await generateReceiptKeyPair();
+  const payload = JSON.parse('{"__proto__":{"purpose":"allowed"},"purpose":"x"}');
+  const receipt = await signReceipt(kp.privateKey, payload);
+  assert.equal(await verifyReceipt(kp.publicKey, receipt), true);
+
+  const tampered = {
+    ...receipt,
+    payload: JSON.parse('{"__proto__":{"purpose":"tampered"},"purpose":"x"}'),
+  };
+  assert.equal(await verifyReceipt(kp.publicKey, tampered), false);
 });

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { fetchLivePrograms } from "../../lib/cloud-programs";
+import { fetchLivePrograms, programDetailHref } from "../../lib/cloud-programs";
 import { programs } from "../../lib/programs";
 
 interface DirectoryLink { key: string; title: string; region: string; href: string }
@@ -30,23 +30,30 @@ export function WorkspaceAccount({ client, displayName, refresh, onProfileSaved,
   }, [pendingProgram]);
 
   useEffect(() => {
+    let active = true;
     const controller = new AbortController();
     const seqAtStart = mutationSeq.current;
     void client.from("workspace_saved_programs").select("program_key").order("saved_at", { ascending: false })
-      .abortSignal(controller.signal).then(({ data, error: failure }) => {
-        if (controller.signal.aborted || mutationSeq.current !== seqAtStart) return;
+      .abortSignal(controller.signal)
+      .then(({ data, error: failure }) => {
+        if (!active || controller.signal.aborted || mutationSeq.current !== seqAtStart) return;
         setSavedLoadError(Boolean(failure));
         if (!failure) setSaved(data.map((item) => item.program_key));
+      }, () => {
+        if (active && !controller.signal.aborted) setSavedLoadError(true);
       });
     void fetchLivePrograms(controller.signal).then((entries) => {
-      if (controller.signal.aborted) return;
+      if (!active || controller.signal.aborted) return;
       setDirectoryUnavailable(false);
       setDirectoryReady(true);
       setLive(entries.map((entry) => ({
-        key: `published-${entry.id}`, title: entry.title, region: entry.region, href: entry.source,
+        key: `published-${entry.id}`, title: entry.title, region: entry.region, href: programDetailHref(entry.id),
       })));
-    }).catch(() => { if (!controller.signal.aborted) setDirectoryUnavailable(true); });
-    return () => controller.abort();
+    }).catch(() => { if (active && !controller.signal.aborted) setDirectoryUnavailable(true); });
+    return () => {
+      active = false;
+      if (!controller.signal.aborted) controller.abort("unmount");
+    };
   }, [client, refresh]);
 
   const directory = [...bundledLinks, ...live];

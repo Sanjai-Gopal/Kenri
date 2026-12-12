@@ -14,6 +14,7 @@ import {
   type ProgramSearchFacets,
 } from "../lib/cloud-programs";
 import { CategoryIcon, Icon } from "./ui-icon";
+import { groupRegions } from "../lib/region-search";
 
 const popular = ["Income & savings", "Health", "Housing", "Education", "Families"];
 const pageSize = 9;
@@ -62,7 +63,7 @@ const [facets, setFacets] =
     useRef<AbortController | null>(null);
 
   function resetResults() {
-    activeRequest.current?.abort();
+    activeRequest.current?.abort("reset");
     nextFocus.current = null;
 
     setResult(null);
@@ -140,8 +141,8 @@ const [facets, setFacets] =
 
     return () => {
       window.clearTimeout(timer);
-      controller.abort();
-      activeRequest.current?.abort();
+      controller.abort("cleanup");
+      activeRequest.current?.abort("cleanup");
     };
   }, [filters, ready, retryTick]);
 
@@ -259,27 +260,23 @@ setFacets(page.facets);
 
   const { query, region, category, checksOnly } = filters;
 
-  const results = (result?.programs ?? []).map(
-    (program) => ({
-      ...program,
-      hasCheck: Boolean(toCheckFromLive(program)),
-    }),
-  );
+  const results = (result?.programs ?? []).map((program) => ({
+    ...program,
+    hasCheck: Boolean(toCheckFromLive(program)),
+  }));
 
   const regions = [
-  ...new Set(
-    facets.regions.concat(region || []),
-  ),
-].sort();
+    ...new Set(facets.regions.concat(region || [])),
+  ].sort();
 
-const categories = [
-  ...new Set(
-    facets.categories.concat(category || []),
-  ),
-].sort();
+  const groupedRegions = groupRegions(regions);
 
+  const categories = [
+    ...new Set(facets.categories.concat(category || [])),
+  ].sort();
   const totalCount = result?.total_count ?? 0;
   const catalogCount = result?.catalog_count ?? 0;
+
 
   return (
     <div className="catalog">
@@ -291,7 +288,11 @@ const categories = [
         <div className="filters">
           <label>Country or region<select value={region} onChange={(event) => change({ ...filters, region: event.target.value })}>
             <option value="">All regions</option>
-            {regions.map((name) => <option key={name}>{name}</option>)}
+            {groupedRegions.map(({ group, regions: groupNames }) => (
+              <optgroup key={group} label={group}>
+                {groupNames.map((name) => <option key={name} value={name}>{name}</option>)}
+              </optgroup>
+            ))}
           </select></label>
           <label>Type of support<select value={category} onChange={(event) => change({ ...filters, category: event.target.value })}>
             <option value="">All types of support</option>
@@ -332,6 +333,14 @@ const categories = [
             </button>
           </div>
         )}
+        {usingCachedFallback && (
+          <div className="checker-message" role="status">
+            <span>Offline or unreachable — showing saved catalog listings.</span>{" "}
+            <button type="button" className="secondary" onClick={() => setRetryTick((prev) => prev + 1)}>
+              Retry
+            </button>
+          </div>
+        )}
         <div className="popular" role="group" aria-label="Popular support types">
           {popular.map((name) => (
             <button key={name} type="button" aria-pressed={category === name} onClick={() => change({ ...filters, category: category === name ? "" : name })}>{name}</button>
@@ -356,21 +365,38 @@ const categories = [
         ) : (
           <>
             <ul className="program-grid" ref={grid}>
-              {results.map((program) => (
-                <li className="panel program-card" key={program.id}>
-                  <div className="card-top"><CategoryIcon category={category || program.category} /><span className={program.hasCheck ? "tag check-tag" : "tag"}>{program.hasCheck ? "Private check" : "Official guidance"}</span></div>
-                  <p className="card-meta">{program.region} <span aria-hidden="true">·</span> {program.category}</p>
-                  <h3>
-                    <Link href={programDetailHref(program.id)} prefetch={false}>{program.title}</Link>
-                  </h3>
-                  <p className="card-description">{program.description}</p>
-                  <div className="card-actions">
-                    {workspaceKey && <Link className="card-save" href={saveProgramHref(`published-${program.id}`)}
-                      aria-label={`Save ${program.title} for later`} prefetch={false}>Save for later</Link>}
-                    <span className="card-arrow"><Icon name="arrow" /></span>
-                  </div>
-                </li>
-              ))}
+              {results.map((program) => {
+                const rpInputs = (program.rulepack_spec as { inputs?: unknown } | undefined)?.inputs;
+                const qs = program.questions_spec;
+                const questionCount = Array.isArray(rpInputs) && qs
+                  ? rpInputs.filter((inp) => inp && typeof inp === "object" && typeof (inp as { id?: unknown }).id === "string" && Object.hasOwn(qs, (inp as { id: string }).id)).length
+                  : qs
+                    ? Object.keys(qs).length
+                    : 0;
+                return (
+                  <li className="panel program-card" key={program.id}>
+                    <div className="card-top">
+                      <CategoryIcon category={category || program.category} />
+                      <span className={program.hasCheck ? "tag check-tag" : "tag"}>
+                        {program.hasCheck ? `Private check · ${questionCount}q` : "Official guidance"}
+                      </span>
+                    </div>
+                    <p className="card-meta">{program.region} <span aria-hidden="true">·</span> {program.category}</p>
+                    <h3>
+                      <Link href={programDetailHref(program.id)} prefetch={false}>{program.title}</Link>
+                    </h3>
+                    <p className="card-description">{program.description}</p>
+                    <p className="card-meta">
+                      {program.authority} <span aria-hidden="true">·</span> {program.published_at.slice(0, 10)}
+                    </p>
+                    <div className="card-actions">
+                      {workspaceKey && <Link className="card-save" href={saveProgramHref(`published-${program.id}`)}
+                        aria-label={`Save ${program.title} for later`} prefetch={false}>Save for later</Link>}
+                      <span className="card-arrow"><Icon name="arrow" /></span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
             {!loading && !cloudError && totalCount > pageSize && (
   <div className="more-results">
