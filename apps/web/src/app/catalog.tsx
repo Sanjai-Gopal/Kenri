@@ -58,6 +58,7 @@ const [facets, setFacets] =
 
   const grid = useRef<HTMLUListElement>(null);
   const nextFocus = useRef<number | null>(null);
+  const forceRefresh = useRef(false);
 
   const activeRequest =
     useRef<AbortController | null>(null);
@@ -76,6 +77,7 @@ const [facets, setFacets] =
 
   function retrySearch() {
     activeRequest.current?.abort("retry");
+    forceRefresh.current = true;
     setLoadingMore(false);
     setMoreError(false);
     setRetryTick((previous) => previous + 1);
@@ -102,6 +104,8 @@ const [facets, setFacets] =
   useEffect(() => {
     if (!ready) return;
 
+    const refresh = forceRefresh.current;
+    forceRefresh.current = false;
     const controller = new AbortController();
     activeRequest.current = controller;
 
@@ -118,14 +122,14 @@ const [facets, setFacets] =
     };
 
     const timer = window.setTimeout(() => {
-      void searchLivePrograms(searchParams, controller.signal)
+      void searchLivePrograms(searchParams, controller.signal, { refresh })
         .then((page) => {
           if (controller.signal.aborted) return;
 
-          saveCachedCatalogSearch(searchParams, page);
+          if (!page.fromCache) saveCachedCatalogSearch(searchParams, page);
           setResult(page);
           setFacets(page.facets);
-          setUsingCachedFallback(false);
+          setUsingCachedFallback(Boolean(page.fromCache));
           setLoading(false);
         })
         .catch(() => {
@@ -329,7 +333,7 @@ setFacets(page.facets);
         {usingCachedFallback && (
           <div className="checker-message" role="status">
             <span>
-              Offline or unreachable — showing saved catalog listings.
+              Showing saved catalog listings. Retry to refresh them.
             </span>{" "}
             <button
               type="button"

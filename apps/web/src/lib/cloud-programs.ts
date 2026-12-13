@@ -49,6 +49,7 @@ export interface ProgramSearchResult {
   facets: ProgramSearchFacets;
   has_more: boolean;
   next_cursor: ProgramSearchCursor | null;
+  fromCache?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -122,6 +123,7 @@ export function toCheckFromLive(program: LiveProgram): Check | undefined {
 export async function searchLivePrograms(
   params: ProgramSearchParams = {},
   signal?: AbortSignal,
+  options: { refresh?: boolean } = {},
 ): Promise<ProgramSearchResult> {
   if (!workspaceKey) {
     return {
@@ -137,14 +139,17 @@ export async function searchLivePrograms(
     };
   }
 
+  const headers: Record<string, string> = {
+    apikey: workspaceKey,
+    "Content-Type": "application/json",
+  };
+  if (options.refresh) headers["X-Kenri-Cache-Mode"] = "refresh";
+
   const response = await fetch(
     "/workspace-api/rest/v1/rpc/search_live_programs",
     {
       method: "POST",
-      headers: {
-        apikey: workspaceKey,
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify(
         buildProgramSearchParams(params),
       ),
@@ -165,7 +170,9 @@ export async function searchLivePrograms(
     throw new Error("Unexpected catalog response.");
   }
 
-  return result;
+  return response.headers.get("X-Kenri-Cache") === "hit"
+    ? { ...result, fromCache: true }
+    : result;
 }
 export async function fetchLivePrograms(signal?: AbortSignal): Promise<LiveProgram[]> {
   if (!workspaceKey) return [];
@@ -280,7 +287,10 @@ export function saveCachedCatalogSearch(
     }
 
     const cached: CachedCatalogSearch = { accessedAt: Date.now(), result };
-    const serialized = JSON.stringify(cached);
+    const serialized = JSON.stringify({
+      ...cached,
+      result: { ...result, fromCache: undefined },
+    });
 
     for (;;) {
       try {

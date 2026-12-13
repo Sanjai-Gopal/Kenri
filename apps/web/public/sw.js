@@ -67,6 +67,16 @@ function offlineResponse(contentType = "application/json") {
   );
 }
 
+function markCachedResponse(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Kenri-Cache", "hit");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function saveResponse(cacheName, key, response, maxEntries = 0) {
   if (!response.ok) return Promise.resolve();
   const copy = response.clone();
@@ -112,7 +122,9 @@ function staleWhileRevalidate(event, request, cacheName, keyPromise = Promise.re
 
   event.waitUntil(updatePromise.then(() => undefined));
   return cachedPromise.then((cached) =>
-    cached ?? updatePromise.then((response) => response ?? offlineResponse()),
+    cached
+      ? markCachedResponse(cached)
+      : updatePromise.then((response) => response ?? offlineResponse()),
   );
 }
 
@@ -137,18 +149,22 @@ function cacheFirst(event, request, cacheName) {
   });
 }
 
-function networkFirst(event, request, cacheName) {
+function networkFirst(event, request, cacheName, keyPromise = Promise.resolve(request)) {
+  const resolvedKeyPromise = Promise.resolve(keyPromise).catch(() => null);
   const responsePromise = fetch(request);
   const cacheWritePromise = responsePromise.then(async (response) => {
     if (!response.ok) return;
-    await saveResponse(cacheName, request, response);
+    const key = await resolvedKeyPromise;
+    if (key) await saveResponse(cacheName, key, response);
   });
 
   event.waitUntil(cacheWritePromise.catch(() => undefined));
   return responsePromise.catch(async () => {
     try {
       const cache = await caches.open(cacheName);
-      return (await cache.match(request)) ?? offlineResponse();
+      const key = await resolvedKeyPromise;
+      const cached = key ? await cache.match(key) : null;
+      return cached ? markCachedResponse(cached) : offlineResponse();
     } catch {
       return offlineResponse();
     }
@@ -199,6 +215,13 @@ self.addEventListener("fetch", (event) => {
     request.method === "POST" &&
     url.pathname === "/workspace-api/rest/v1/rpc/search_live_programs"
   ) {
+    if (request.headers.get("X-Kenri-Cache-Mode") === "refresh") {
+      event.respondWith(
+        networkFirst(event, request, CATALOG_CACHE_NAME, postCacheKey(request)),
+      );
+      return;
+    }
+
     event.respondWith(
       staleWhileRevalidate(event, request, CATALOG_CACHE_NAME, postCacheKey(request)),
     );

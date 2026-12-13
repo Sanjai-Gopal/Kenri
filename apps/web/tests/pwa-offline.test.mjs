@@ -139,6 +139,7 @@ function createWorker(fetchImpl) {
     URL,
     Request,
     Response,
+    Headers,
     TextEncoder,
     Uint8Array,
     crypto: webcrypto,
@@ -229,10 +230,28 @@ test('service worker routes the catalog RPC through POST-aware stale-while-reval
   offline = true;
   const offlineEvent = createEvent(request());
   worker.handlers.get('fetch')(offlineEvent);
-  assert.equal(await (await offlineEvent.responsePromise).text(), 'catalog-1');
+  const cachedResponse = await offlineEvent.responsePromise;
+  assert.equal(await cachedResponse.text(), 'catalog-1');
+  assert.equal(cachedResponse.headers.get('X-Kenri-Cache'), 'hit');
   await Promise.all(offlineEvent.lifetimePromises);
 
   offline = false;
+  const refreshEvent = createEvent(
+    new Request(`${worker.origin}/workspace-api/rest/v1/rpc/search_live_programs`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Kenri-Cache-Mode': 'refresh',
+      },
+      body: JSON.stringify({ query_input: 'housing' }),
+    }),
+  );
+  worker.handlers.get('fetch')(refreshEvent);
+  const freshResponse = await refreshEvent.responsePromise;
+  assert.equal(await freshResponse.text(), 'catalog-2');
+  assert.equal(freshResponse.headers.get('X-Kenri-Cache'), null);
+  await Promise.all(refreshEvent.lifetimePromises);
+
   for (let index = 0; index < 25; index += 1) {
     const event = createEvent(request(`query-${index}`));
     worker.handlers.get('fetch')(event);
