@@ -74,6 +74,13 @@ const [facets, setFacets] =
     setMoreError(false);
   }
 
+  function retrySearch() {
+    activeRequest.current?.abort("retry");
+    setLoadingMore(false);
+    setMoreError(false);
+    setRetryTick((previous) => previous + 1);
+  }
+
   // Restore filters from the URL.
   useEffect(() => {
     const restore = () => {
@@ -313,7 +320,7 @@ setFacets(page.facets);
             <button
               type="button"
               className="secondary"
-              onClick={() => setRetryTick((prev) => prev + 1)}
+              onClick={retrySearch}
             >
               Retry
             </button>
@@ -327,16 +334,8 @@ setFacets(page.facets);
             <button
               type="button"
               className="secondary"
-              onClick={() => setRetryTick((prev) => prev + 1)}
+              onClick={retrySearch}
             >
-              Retry
-            </button>
-          </div>
-        )}
-        {usingCachedFallback && (
-          <div className="checker-message" role="status">
-            <span>Offline or unreachable — showing saved catalog listings.</span>{" "}
-            <button type="button" className="secondary" onClick={() => setRetryTick((prev) => prev + 1)}>
               Retry
             </button>
           </div>

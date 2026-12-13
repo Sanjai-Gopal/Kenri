@@ -1,8 +1,8 @@
 const CACHE_NAME = "kenri-v2";
 const CATALOG_CACHE_NAME = "kenri-catalog-v2";
+const CATALOG_CACHE_LIMIT = 20;
 
 const CORE_ASSETS = [
-  "/",
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png",
@@ -11,11 +11,34 @@ const CORE_ASSETS = [
   "/checks.json",
 ];
 
+function shellDependencies(html) {
+  const dependencies = new Set();
+  const pattern = /(?:src|href)\s*=\s*(["'])(.*?)\1/g;
+
+  for (const match of html.matchAll(pattern)) {
+    const url = new URL(match[2], self.location.origin);
+    if (
+      url.origin === self.location.origin &&
+      url.pathname.startsWith("/_next/static/") &&
+      /\.(?:css|js)$/.test(url.pathname)
+    ) {
+      dependencies.add(url.pathname);
+    }
+  }
+
+  return [...dependencies];
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      await Promise.allSettled(CORE_ASSETS.map((asset) => cache.add(asset)));
+      const shell = await fetch("/");
+      if (!shell.ok) throw new Error("Unable to precache the app shell.");
+
+      const html = await shell.clone().text();
+      await cache.put("/", shell);
+      await cache.addAll([...CORE_ASSETS, ...shellDependencies(html)]);
       await self.skipWaiting();
     })(),
   );
@@ -32,48 +55,165 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-async function staleWhileRevalidate(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  const networkPromise = fetch(request)
-    .then((response) => {
-      if (response && response.ok) {
-        void cache.put(request, response.clone());
+function offlineResponse(contentType = "application/json") {
+  return new Response(
+    contentType === "text/html"
+      ? "The app is unavailable offline. Open it online once to save the app shell."
+      : JSON.stringify({ error: "Offline" }),
+    {
+      status: 503,
+      headers: { "Content-Type": `${contentType}; charset=utf-8` },
+    },
+  );
+}
+
+function saveResponse(cacheName, key, response, maxEntries = 0) {
+  if (!response.ok) return Promise.resolve();
+  const copy = response.clone();
+  return caches
+    .open(cacheName)
+    .then((cache) => cache.put(key, copy))
+    .then(async () => {
+      if (maxEntries === 0) return;
+      const cache = await caches.open(cacheName);
+      const keys = await cache.keys();
+      await Promise.all(
+        keys
+          .slice(0, Math.max(0, keys.length - maxEntries))
+          .map((oldKey) => cache.delete(oldKey)),
+      );
+    })
+    .catch(() => undefined);
+}
+
+function staleWhileRevalidate(event, request, cacheName, keyPromise = Promise.resolve(request)) {
+  const resolvedKeyPromise = Promise.resolve(keyPromise).catch(() => null);
+  const cachedPromise = Promise.all([
+    caches.open(cacheName).catch(() => null),
+    resolvedKeyPromise,
+  ])
+    .then(([cache, key]) => (cache && key ? cache.match(key) : null))
+    .catch(() => null);
+  const updatePromise = fetch(request)
+    .then(async (response) => {
+      const cachedResponse = response.ok ? response.clone() : response;
+      const key = await resolvedKeyPromise;
+      if (key) {
+        await saveResponse(
+          cacheName,
+            key,
+            cachedResponse,
+            cacheName === CATALOG_CACHE_NAME ? CATALOG_CACHE_LIMIT : 0,
+        );
       }
       return response;
     })
     .catch(() => null);
 
-  if (cached) {
-    return cached;
-  }
-
-  const fresh = await networkPromise;
-  return fresh || new Response(JSON.stringify({ error: "Offline" }), { status: 503, headers: { "Content-Type": "application/json" } });
+  event.waitUntil(updatePromise.then(() => undefined));
+  return cachedPromise.then((cached) =>
+    cached ?? updatePromise.then((response) => response ?? offlineResponse()),
+  );
 }
 
-async function cacheFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  if (cached) {
-    return cached;
-  }
-  const response = await fetch(request);
-  if (response && response.ok) {
-    void cache.put(request, response.clone());
-  }
-  return response;
+function cacheFirst(event, request, cacheName) {
+  const cachedPromise = caches
+    .open(cacheName)
+    .then((cache) => cache.match(request))
+    .catch(() => null);
+  const responsePromise = cachedPromise.then((cached) => cached ?? fetch(request));
+  const cacheWritePromise = responsePromise.then(async (response) => {
+    if (!response.ok) return;
+    await saveResponse(cacheName, request, response);
+  });
+
+  event.waitUntil(cacheWritePromise.catch(() => undefined));
+  return responsePromise.catch(async () => {
+    try {
+      return (await cachedPromise) ?? offlineResponse();
+    } catch {
+      return offlineResponse();
+    }
+  });
+}
+
+function networkFirst(event, request, cacheName) {
+  const responsePromise = fetch(request);
+  const cacheWritePromise = responsePromise.then(async (response) => {
+    if (!response.ok) return;
+    await saveResponse(cacheName, request, response);
+  });
+
+  event.waitUntil(cacheWritePromise.catch(() => undefined));
+  return responsePromise.catch(async () => {
+    try {
+      const cache = await caches.open(cacheName);
+      return (await cache.match(request)) ?? offlineResponse();
+    } catch {
+      return offlineResponse();
+    }
+  });
+}
+
+function navigationKey(request) {
+  const url = new URL(request.url);
+  url.search = "";
+  url.hash = "";
+  return new Request(url);
+}
+
+function navigation(event, request) {
+  const key = navigationKey(request);
+  const responsePromise = fetch(request);
+  const cacheWritePromise = responsePromise.then(async (response) => {
+    if (!response.ok) return;
+    await saveResponse(CACHE_NAME, key, response);
+  });
+
+  event.waitUntil(cacheWritePromise.catch(() => undefined));
+  return responsePromise.catch(async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      return (await cache.match(key)) ?? (await cache.match("/")) ?? offlineResponse("text/html");
+    } catch {
+      return offlineResponse("text/html");
+    }
+  });
+}
+
+async function postCacheKey(request) {
+  const body = await request.clone().text();
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  const hash = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return new Request(`${self.location.origin}/__kenri_cache__/catalog-search/${hash}`);
 }
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return;
-
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  if (
+    request.method === "POST" &&
+    url.pathname === "/workspace-api/rest/v1/rpc/search_live_programs"
+  ) {
+    event.respondWith(
+      staleWhileRevalidate(event, request, CATALOG_CACHE_NAME, postCacheKey(request)),
+    );
+    return;
+  }
+
+  if (request.method !== "GET") return;
+
   if (url.pathname.startsWith("/workspace-api/rest/v1/workspace_live_programs")) {
-    event.respondWith(staleWhileRevalidate(request, CATALOG_CACHE_NAME));
+    event.respondWith(staleWhileRevalidate(event, request, CATALOG_CACHE_NAME));
+    return;
+  }
+
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(cacheFirst(event, request, CACHE_NAME));
     return;
   }
 
@@ -81,24 +221,13 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/kenri.wasm" ||
     url.pathname === "/kenri-wasm-runtime.js" ||
     url.pathname === "/checks.json" ||
-    url.pathname === "/manifest.webmanifest" ||
-    url.pathname.startsWith("/_next/static/")
+    url.pathname === "/manifest.webmanifest"
   ) {
-    event.respondWith(cacheFirst(request, CACHE_NAME));
+    event.respondWith(networkFirst(event, request, CACHE_NAME));
     return;
   }
 
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(async () => (await caches.match(request)) || (await caches.match("/"))),
-    );
+    event.respondWith(navigation(event, request));
   }
 });
