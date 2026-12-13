@@ -227,6 +227,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (url.pathname === "/programs/detail/" || url.pathname.startsWith("/programs/detail/")) {
+    event.respondWith(staleWhileRevalidate(event, request, CACHE_NAME, navigationKey(request)));
+    return;
+  }
+
   if (request.mode === "navigate") {
     event.respondWith(navigation(event, request));
   }
